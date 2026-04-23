@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>كاميرا بورتريه احترافية</title>
+
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+
+<style>
+body{
+    margin:0;
+    background:#000;
+    font-family:Arial;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    color:#fff;
+}
+
+h2{margin:10px 0;}
+
+.container{
+    position:relative;
+    width:100%;
+    max-width:420px;
+    aspect-ratio:3/4; /* عمودي */
+}
+
+video{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    border-radius:10px;
+}
+
+canvas.overlay{
+    position:absolute;
+    top:0;
+    left:0;
+}
+
+.frame{
+    position:absolute;
+    top:10%;
+    left:50%;
+    transform:translateX(-50%);
+    width:70%;
+    height:80%;
+    border:2px solid #00ffcc;
+    box-sizing:border-box;
+    pointer-events:none;
+}
+
+.guides{
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+}
+
+.vline,.hline{
+    position:absolute;
+    background:rgba(0,255,204,0.4);
+}
+
+.vline{width:1px;height:100%;left:50%;}
+.hline{height:1px;width:100%;top:40%;}
+
+.status{
+    margin-top:10px;
+    font-size:14px;
+    color:#00ffcc;
+}
+
+button{
+    margin:10px 5px;
+    padding:10px 15px;
+    border:none;
+    border-radius:8px;
+    background:#00ffcc;
+    font-weight:bold;
+}
+
+canvas#shot{
+    display:none;
+}
+</style>
+</head>
+<body>
+
+<h2>📸 كاميرا بورتريه احترافية 3.5x4.5</h2>
+
+<div class="container">
+    <video id="video" autoplay playsinline></video>
+    <canvas class="overlay" id="overlay"></canvas>
+
+    <div class="frame">
+        <div class="guides">
+            <div class="vline"></div>
+            <div class="hline"></div>
+        </div>
+    </div>
+</div>
+
+<div class="status" id="status">جاري تشغيل الكاميرا...</div>
+
+<div>
+    <button onclick="startCamera()">تشغيل</button>
+    <button onclick="capture()">📸 تصوير</button>
+</div>
+
+<canvas id="shot"></canvas>
+
+<script>
+const video=document.getElementById("video");
+const overlay=document.getElementById("overlay");
+const status=document.getElementById("status");
+const shot=document.getElementById("shot");
+
+let ctx;
+
+async function loadModels(){
+    await faceapi.nets.tinyFaceDetector.loadFromUri("https://cdn.jsdelivr.net/npm/face-api.js/models");
+}
+
+async function startCamera(){
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    video.srcObject=stream;
+
+    video.onloadedmetadata=()=>{
+        overlay.width=video.videoWidth;
+        overlay.height=video.videoHeight;
+        ctx=overlay.getContext("2d");
+        detectFace();
+    }
+
+    status.innerText="📷 الكاميرا شغالة... وجاري تحليل الوجه";
+}
+
+async function detectFace(){
+    const displaySize={width:video.videoWidth,height:video.videoHeight};
+    faceapi.matchDimensions(overlay,displaySize);
+
+    setInterval(async()=>{
+        const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions());
+
+        ctx.clearRect(0,0,overlay.width,overlay.height);
+
+        if(detections.length===0){
+            status.innerText="❌ لا يوجد وجه داخل الإطار";
+            return;
+        }
+
+        const resized=faceapi.resizeResults(detections,displaySize);
+        faceapi.draw.drawDetections(overlay,resized);
+
+        const box=resized[0].box;
+        const centerX=box.x+box.width/2;
+        const centerY=box.y+box.height/2;
+
+        const xOk=Math.abs(centerX-overlay.width/2)<80;
+        const yOk=Math.abs(centerY-overlay.height*0.4)<80;
+
+        if(xOk && yOk){
+            status.innerText="✅ الوجه مناسب داخل الإطار";
+        }else{
+            status.innerText="⚠️ عدل وضعية الوجه (يمين/يسار/فوق/تحت)";
+        }
+
+    },800);
+}
+
+function capture(){
+    shot.width=350;
+    shot.height=450;
+    const ctx=shot.getContext("2d");
+
+    ctx.drawImage(video,0,0,350,450);
+
+    const link=document.createElement("a");
+    link.download="portrait_3x4.jpg";
+    link.href=shot.toDataURL("image/jpeg");
+    link.click();
+}
+
+loadModels();
+</script>
+
+</body>
+</html>
