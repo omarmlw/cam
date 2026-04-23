@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>كاميرا بورتريه احترافية</title>
+<title>كاميرا بورتريه احترافية AI</title>
 
-<script defer src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js"></script>
 
 <style>
 body{
@@ -18,23 +18,23 @@ body{
     color:#fff;
 }
 
-h2{margin:10px 0;}
+h2{margin:10px 0; font-size:16px; text-align:center;}
 
 .container{
     position:relative;
     width:100%;
     max-width:420px;
-    aspect-ratio:3/4; /* عمودي */
+    aspect-ratio:3/4;
 }
 
-video{
+video,canvas{
     width:100%;
     height:100%;
     object-fit:cover;
     border-radius:10px;
 }
 
-canvas.overlay{
+#output{
     position:absolute;
     top:0;
     left:0;
@@ -70,6 +70,7 @@ canvas.overlay{
     margin-top:10px;
     font-size:14px;
     color:#00ffcc;
+    text-align:center;
 }
 
 button{
@@ -88,11 +89,11 @@ canvas#shot{
 </head>
 <body>
 
-<h2>📸 كاميرا بورتريه احترافية 3.5x4.5</h2>
+<h2>📸 كاميرا AI بورتريه + إزالة خلفية + ID Photo</h2>
 
 <div class="container">
     <video id="video" autoplay playsinline></video>
-    <canvas class="overlay" id="overlay"></canvas>
+    <canvas id="output"></canvas>
 
     <div class="frame">
         <div class="guides">
@@ -102,88 +103,104 @@ canvas#shot{
     </div>
 </div>
 
-<div class="status" id="status">جاري تشغيل الكاميرا...</div>
+<div class="status" id="status">تشغيل الكاميرا...</div>
 
 <div>
-    <button onclick="startCamera()">تشغيل</button>
-    <button onclick="capture()">📸 تصوير</button>
+    <button onclick="startCamera()">تشغيل الكاميرا</button>
+    <button onclick="captureID()">📸 صورة جواز سفر</button>
 </div>
 
 <canvas id="shot"></canvas>
 
 <script>
 const video=document.getElementById("video");
-const overlay=document.getElementById("overlay");
+const output=document.getElementById("output");
 const status=document.getElementById("status");
 const shot=document.getElementById("shot");
 
-let ctx;
+let ctxOut;
+let selfieSeg;
 
-async function loadModels(){
-    await faceapi.nets.tinyFaceDetector.loadFromUri("https://cdn.jsdelivr.net/npm/face-api.js/models");
+async function initSegmentation(){
+    selfieSeg = new SelfieSegmentation({locateFile:(file)=>{
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`;
+    }});
+
+    selfieSeg.setOptions({modelSelection:1});
+
+    selfieSeg.onResults(onResults);
+}
+
+function onResults(results){
+    output.width=video.videoWidth;
+    output.height=video.videoHeight;
+
+    ctxOut=output.getContext("2d");
+
+    ctxOut.save();
+    ctxOut.clearRect(0,0,output.width,output.height);
+
+    // خلفية بيضاء (ID Photo)
+    ctxOut.fillStyle="#fff";
+    ctxOut.fillRect(0,0,output.width,output.height);
+
+    ctxOut.globalCompositeOperation="destination-atop";
+    ctxOut.drawImage(results.image,0,0,output.width,output.height);
+
+    ctxOut.globalCompositeOperation="source-over";
+
+    ctxOut.restore();
 }
 
 async function startCamera(){
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const stream=await navigator.mediaDevices.getUserMedia({
+        video:{facingMode:"user"},
+        audio:false
+    });
+
     video.srcObject=stream;
 
     video.onloadedmetadata=()=>{
-        overlay.width=video.videoWidth;
-        overlay.height=video.videoHeight;
-        ctx=overlay.getContext("2d");
-        detectFace();
+        output.width=video.videoWidth;
+        output.height=video.videoHeight;
     }
 
-    status.innerText="📷 الكاميرا شغالة... وجاري تحليل الوجه";
+    status.innerText="📷 الكاميرا الأمامية شغالة + AI إزالة الخلفية";
+
+    initSegmentation();
+
+    sendFrame();
 }
 
-async function detectFace(){
-    const displaySize={width:video.videoWidth,height:video.videoHeight};
-    faceapi.matchDimensions(overlay,displaySize);
+async function sendFrame(){
+    if(!selfieSeg) return;
 
     setInterval(async()=>{
-        const detections=await faceapi.detectAllFaces(video,new faceapi.TinyFaceDetectorOptions());
-
-        ctx.clearRect(0,0,overlay.width,overlay.height);
-
-        if(detections.length===0){
-            status.innerText="❌ لا يوجد وجه داخل الإطار";
-            return;
-        }
-
-        const resized=faceapi.resizeResults(detections,displaySize);
-        faceapi.draw.drawDetections(overlay,resized);
-
-        const box=resized[0].box;
-        const centerX=box.x+box.width/2;
-        const centerY=box.y+box.height/2;
-
-        const xOk=Math.abs(centerX-overlay.width/2)<80;
-        const yOk=Math.abs(centerY-overlay.height*0.4)<80;
-
-        if(xOk && yOk){
-            status.innerText="✅ الوجه مناسب داخل الإطار";
-        }else{
-            status.innerText="⚠️ عدل وضعية الوجه (يمين/يسار/فوق/تحت)";
-        }
-
-    },800);
+        await selfieSeg.send({image:video});
+    },120);
 }
 
-function capture(){
-    shot.width=350;
-    shot.height=450;
+function captureID(){
+    const w=350;
+    const h=450;
+
+    shot.width=w;
+    shot.height=h;
+
     const ctx=shot.getContext("2d");
 
-    ctx.drawImage(video,0,0,350,450);
+    ctx.fillStyle="#fff";
+    ctx.fillRect(0,0,w,h);
+
+    ctx.drawImage(output,0,0,w,h);
 
     const link=document.createElement("a");
-    link.download="portrait_3x4.jpg";
-    link.href=shot.toDataURL("image/jpeg");
+    link.download="ID_Photo_AI.jpg";
+    link.href=shot.toDataURL("image/jpeg",1.0);
     link.click();
-}
 
-loadModels();
+    status.innerText="✅ تم إنشاء صورة جواز سفر احترافية";
+}
 </script>
 
 </body>
